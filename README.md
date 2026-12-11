@@ -10,44 +10,64 @@ Minimal example for the tracking (`history_output` + `wildmeshing.Tracking`) on 
 - `thin:f1` … `thin:f5`: the original thin faces (mid-surfaces of the walls), inside the bodies.
 - `box`: a bounding box.
 
-`labels[i]` is the part of triangle `F[i]`. The boundary edges of the thin faces are passed as feature edges.
-Coordinates are in metres, eps = 1e-6 m (`eps_rel` = eps / bbox diagonal).
+`labels[i]` is the part of triangle `F[i]`. The boundary edges of the thin faces are passed as feature curves.
+Coordinates are in metres. The npz holds eps = 1e-6 m and the matching `eps_rel` (eps / bbox diagonal).
 
 ## What the script does
 
-1. `wm.tetwild` with `history_output`, one input mesh, `filter = "none"`.
+1. `wm.tetwild` with `history_output`, `preserve_topology` and `filter = "none"`, at `eps_rel` 1e-3 (eps 4.3 mm).
+   - The mesh is one input.
+   - The thin faces' boundary curves are a second input.
 2. `wm.Tracking(history)`, then `to_input` for the centroid c of every output surface triangle → mapped point c'.
-3. Compares
-   - where the output triangle actually lies: input parts within eps of its 3 corners and its centroid, with
-   - where the tracking puts it: input parts whose triangles contain c'.
+3. Compares two things:
+   - where the output triangle actually lies: the input parts within eps of its 3 corners and its centroid;
+   - where the tracking puts it: the part of the input triangle `to_input` returns.
+
+   It also prints the owners a flood fill should use: that part, plus the parts with a coplanar triangle containing c'. That covers coincident parts such as thin f1 on body f1. Earlier versions took every part with a triangle containing c'. That names both parts whenever c' lands on a crease, even when the point is mapped correctly.
+
+Options:
+
+- `--eps-rel X` or `--eps-abs X` sets eps. `--eps-abs 1e-6` is the original example's.
+- `--no-preserve-topology` lets tetwild change the topology of the tracked surface.
 
 ## Run
 
-```
-pip install wildmeshing==2.0.0 numpy
-python repro_tracking.py
-```
-
-## Output (wildmeshing 2.0.0, Windows, one thread, about 70 s)
+The fixes for this example are in [wildmeshing-toolkit#1244](https://github.com/wildmeshing/wildmeshing-toolkit/pull/1244). They are not in a release yet: until it is merged, install from its branch; after that, from main. Building takes a while: it is a C++ build.
 
 ```
-tetwild: 69 s, 42368 tets
-tracking warnings: {'flat_triangle': 0, 'inverted': 0, 'merged_faces': 34, 'not_a_disk': 842, 'replaced': 0, 'total': 876, 'unlocated': 0}
-mapped 5738 of 5738 output surface triangles
-d_map (centroid -> mapped point): median 3.15e-04 m, max 4.01e-01 m, eps = 1e-06 m; > eps: 5576
-wrong owners via tracking: 2 of 5738
-  output triangle 4790: lies on ['body:f3', 'thin:f3'], mapped to ['body:f3', 'body:f4', 'thin:f3', 'thin:f4']
-    centroid c  = [1.660849 1.576146 0.678302]
-    mapped   c' = [1.636132 1.636132 0.727737]  (|c - c'| = 8.157e-02 m)
-  output triangle 3231: lies on ['body:f3'], mapped to ['body:f3', 'body:f4']
-    centroid c  = [ 1.751554  1.782579 -0.062126]
-    mapped   c' = [ 1.753776  1.753776 -0.06657 ]  (|c - c'| = 2.923e-02 m)
+pip install numpy "wildmeshing @ git+https://github.com/wildmeshing/wildmeshing-toolkit@tracking-pyramid-fixes"
+python repro_tracking.py                              # eps_rel 1e-3, topology preserved
+python repro_tracking.py --eps-rel 1e-4
+python repro_tracking.py --eps-abs 1e-6 --no-preserve-topology
 ```
 
-The exact numbers (tets, warnings, triangle indices) differ slightly between platforms; the result is the same.
+The script uses main's API: the feature curves are an entry of `input` (2.0.0's `input_edges` is gone), and `eps_simplify` is set to eps / 2, which is what 2.0.0 used. It does not run with wildmeshing 2.0.0 from PyPI.
 
-- The mapped points are up to 0.4 m away from the centroid (median 0.32 mm), with eps = 1e-6 m.
-- Output triangles 4790 and 3231 lie on body f3 (4790 also on thin face f3), but c' lands on the edge where
-  f3 and f4 meet (8.2 cm and 2.9 cm away), so f4 becomes an owner as well.
-  In our pipeline the owners of the surface faces drive a flood fill of the tet tags, so one wrong face corrupts
-  the tags of whole regions.
+## Output (wildmeshing-toolkit#1244 at `3d8c77b3fb`, macOS arm64, one thread)
+
+```
+eps = 4.261e-03 m (eps_rel 1.0e-03), preserve_topology = True
+tetwild: 65 s, 49349 tets
+tracking warnings: {'flat_triangle': 0, 'inverted': 0, 'merged_faces': 0, 'not_a_disk': 0, 'replaced': 0, 'total': 0, 'unlocated': 0}
+mapped 7014 of 7014 output surface triangles
+d_map (centroid -> mapped point): median 7.89e-04 m, max 6.61e-02 m, eps = 4.3e-03 m; > eps: 422
+mapped onto a part the triangle does not lie on: 0 of 7014
+```
+
+| eps | topology preserved | tetwild | tracking warnings | max d_map | mapped onto a part it does not lie on |
+|---|---|---|---|---|---|
+| eps_rel 1e-3 (4.3 mm) | yes | 65 s | 0 | 6.6 cm | 0 of 7014 |
+| eps_rel 1e-3 | no | 34 s | 161 | 7.5 cm | 4 of 4964 |
+| eps_rel 1e-4 (0.43 mm) | yes | 88 s | 0 | 8.3 cm | 5 of 9358 |
+| eps_rel 1e-4 | no | 36 s | 94 | 7.3 cm | 0 of 4982 |
+| 1e-6 m | no | 35 s | 48 | 5.3 cm | 0 of 5132 |
+| 1e-6 m | yes | does not finish | | | |
+
+Before the fixes (wildmeshing-toolkit main at `ea3953793d`), the same runs mapped points 0.42 m to 1.03 m away, with 593 to 784 warnings. At eps_rel 1e-4 with topology preserved, 294 triangles were mapped onto a part they do not lie on.
+
+- **d_map is not bounded by eps.** eps bounds how far the output surface is from the input, not how far along the surface the map moves a point. A few centimetres on triangles about 30 cm across is the map's ordinary drift.
+- **With topology preserved at 1e-4**, the 5 triangles mapped onto the wrong part are small triangles on the crease between body f4 and body f5. Each is mapped less than 0.3 mm from its centroid, closer than eps, onto the other side of the crease.
+- **Without topology preservation at 1e-3**, 4 triangles of body f4 are mapped 3.6 cm onto body f5. The warnings left without topology preservation come from the topology changes themselves: welds of coincident vertices, and collapses that merge faces. Keep `preserve_topology` on when the owners drive a flood fill.
+- **At 1e-6 m with topology preserved**, tetwild does not finish: after 30 minutes its worst tet had not improved. That is a separate problem in the toolkit.
+
+The runs shared the machine, so the times are rough. Triangle counts and indices differ between platforms.
