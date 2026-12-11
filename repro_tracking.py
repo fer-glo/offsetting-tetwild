@@ -60,6 +60,11 @@ options = {
     "filter": "none",
     "skip_winding_number": True,
     "history_output": "history",
+    # Let stuck-element refinement ask for edges as short as eps. Without this its floor is 1e-3
+    # of the target length (0.05 of the bbox diagonal), 2.1e-4 m here. Below eps_rel 5e-5 with
+    # topology preserved, the run then stalls around vertices closer together than that, which
+    # it may not merge. wildmeshing-toolkit#1245 makes this the default.
+    "stuck_refine_min_scalar": min(1e-3, eps_abs / (0.05 * diag)),
 }
 print(f"eps = {eps_abs:.3e} m (eps_rel {eps_rel:.1e}), "
       f"preserve_topology = {args.preserve_topology}")

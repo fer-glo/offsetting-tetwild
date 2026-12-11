@@ -38,7 +38,7 @@ The fixes for this example are in [wildmeshing-toolkit#1244](https://github.com/
 pip install numpy "wildmeshing @ git+https://github.com/wildmeshing/wildmeshing-toolkit@tracking-pyramid-fixes"
 python repro_tracking.py                              # eps_rel 1e-3, topology preserved
 python repro_tracking.py --eps-rel 1e-4
-python repro_tracking.py --eps-abs 1e-6 --no-preserve-topology
+python repro_tracking.py --eps-abs 1e-6                # the original eps, about 4 min
 ```
 
 The script uses main's API: the feature curves are an entry of `input` (2.0.0's `input_edges` is gone), and `eps_simplify` is set to eps / 2, which is what 2.0.0 used. It does not run with wildmeshing 2.0.0 from PyPI.
@@ -60,14 +60,14 @@ mapped onto a part the triangle does not lie on: 0 of 7014
 | eps_rel 1e-3 | no | 34 s | 161 | 7.5 cm | 4 of 4964 |
 | eps_rel 1e-4 (0.43 mm) | yes | 88 s | 0 | 8.3 cm | 5 of 9358 |
 | eps_rel 1e-4 | no | 36 s | 94 | 7.3 cm | 0 of 4982 |
+| 1e-6 m | yes | 258 s | 0 | 9.6 cm | 0 of 13396 |
 | 1e-6 m | no | 35 s | 48 | 5.3 cm | 0 of 5132 |
-| 1e-6 m | yes | does not finish | | | |
 
 Before the fixes (wildmeshing-toolkit main at `ea3953793d`), the same runs mapped points 0.42 m to 1.03 m away, with 593 to 784 warnings. At eps_rel 1e-4 with topology preserved, 294 triangles were mapped onto a part they do not lie on.
 
 - **d_map is not bounded by eps.** eps bounds how far the output surface is from the input, not how far along the surface the map moves a point. A few centimetres on triangles about 30 cm across is the map's ordinary drift.
 - **With topology preserved at 1e-4**, the 5 triangles mapped onto the wrong part are small triangles on the crease between body f4 and body f5. Each is mapped less than 0.3 mm from its centroid, closer than eps, onto the other side of the crease.
 - **Without topology preservation at 1e-3**, 4 triangles of body f4 are mapped 3.6 cm onto body f5. The warnings left without topology preservation come from the topology changes themselves: welds of coincident vertices, and collapses that merge faces. Keep `preserve_topology` on when the owners drive a flood fill.
-- **At 1e-6 m with topology preserved**, tetwild does not finish: after 30 minutes its worst tet had not improved. That is a separate problem in the toolkit.
+- **At 1e-6 m with topology preserved**, tetwild needs to refine down to edges near eps. Insertion leaves vertices about 1e-16 m apart where four walls meet, and with topology preserved it may not merge them. The script sets `stuck_refine_min_scalar` so refinement can go that far; without it tetwild does not finish. [wildmeshing-toolkit#1245](https://github.com/wildmeshing/wildmeshing-toolkit/pull/1245) makes that the default.
 
 The runs shared the machine, so the times are rough. Triangle counts and indices differ between platforms.
